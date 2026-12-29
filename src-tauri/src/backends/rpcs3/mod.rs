@@ -17,7 +17,10 @@ pub mod keyboard;
 pub mod launch;
 #[cfg(windows)]
 pub mod overlay;
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+#[path = "overlay_linux.rs"]
+pub mod overlay;
+#[cfg(not(any(windows, target_os = "linux")))]
 #[path = "overlay_external.rs"]
 pub mod overlay;
 #[cfg(target_os = "linux")]
