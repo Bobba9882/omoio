@@ -18,7 +18,7 @@ Install new launcher builds manually to keep using this fork.
 
 Games open in a separate window. Joining a friend's game is experimental
 and depends on WebRTC support in the system webview. Hosting, the automatic
-portal overlay, modes that need that overlay and the picture extractor
+portal overlay and modes that need that overlay
 still rely on Windows components. The experimental faster Cemu and
 USB driver installer are also Windows-only. Use **Portal menu** for saved PS3 figures
 or use the emulator's own portal tools.

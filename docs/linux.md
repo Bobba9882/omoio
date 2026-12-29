@@ -87,8 +87,9 @@ Skylanders Portal** in Dolphin; Omoio's automated portal overlay is Windows-only
   disconnected player placeholders use RPCS3's Null handler rather than XInput.
   Controller hardware still needs practical testing on your machine; Linux
   permissions, USB/Bluetooth connections and emulator SDL versions can differ.
-- The upstream Skylanders picture extractor has a Windows executable only.
-  This fork reports that limitation instead of downloading and running it on Linux.
+- Figure pictures work on Linux too. Omoio downloads a Linux x86_64 build of
+  the same `omoio-portraits` reader, from this fork's release, and checks it
+  against its SHA-256 before running it.
 - CPU, RAM and the graphics card work on Linux. The card, its maker and its
   memory come from `/sys/class/drm`; NVIDIA's memory comes from `nvidia-smi`
   when its driver keeps it out of sysfs, so that tool is started only for an

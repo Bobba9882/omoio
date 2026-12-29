@@ -1013,7 +1013,8 @@ fn entry_with(app: &AppHandle, settings: &Settings, game: Game, played: crate::c
         toy: crate::core::toys::toy_of(game.console, &game.title_id, &game.title),
         toy_menu: !own_portal && crate::core::toys::offers_menu(features, game.console, &game.title_id, &game.title),
         toy_note: crate::core::toys::page_note(game.console, &game.title_id, &game.title),
-        figure_pictures: cfg!(windows) && crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
+        figure_pictures: crate::figure_pictures::supported()
+            && crate::figure_pictures::offered(features, game.console, &game.title_id, &game.title),
         tested: crate::core::tested::played(game.console, &game.title),
         advice: crate::core::which_version::of_owned(game.console, &game.title_id, &game.title, own_portal),
         friend: cfg!(windows).then(|| crate::core::coop::shown::with_friend(game.console, &game.title, portal_menu)).flatten(),

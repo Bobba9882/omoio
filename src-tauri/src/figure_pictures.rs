@@ -38,9 +38,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
 
+/// The reader's release for this system: upstream's Windows build, and a
+/// Linux build of the same version made from the same source.
+#[cfg(target_os = "linux")]
+const READER_URL: &str = "https://github.com/Bobba9882/omoio-portraits/releases/download/v0.5.0/omoio-portraits-linux-x86_64";
+#[cfg(not(target_os = "linux"))]
 const READER_URL: &str = "https://github.com/Bertrram/omoio-portraits/releases/download/v0.5.0/omoio-portraits.exe";
+#[cfg(target_os = "linux")]
+const READER_SHA256: &str = "28c6ac7746adae2376985d93e2f9f539f96bfed9a32f0e445b5efad6c19461fc";
+#[cfg(not(target_os = "linux"))]
 const READER_SHA256: &str = "421665feaca6c4455b14b47d79d4ae375f1649d90cceaaee14f3b644b30447c1";
+#[cfg(windows)]
 const READER: &str = "omoio-portraits.exe";
+#[cfg(not(windows))]
+const READER: &str = "omoio-portraits";
 /// Whether the reader at `READER_URL` writes each Skylander's upgrades too
 /// (upgrades.rs) and takes the language for them. v0.5.0 is the first that
 /// does. v0.4.0 stops at an argument it doesn't know, so this goes with the
@@ -164,10 +175,33 @@ fn fingerprint(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Whether this system has a build of the picture reader.
+pub fn supported() -> bool {
+    cfg!(windows) || cfg!(target_os = "linux")
+}
+
+/// Makes a downloaded reader runnable on Unix, where a file written without
+/// an executable bit can't be started.
+#[cfg(unix)]
+fn runnable(path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut permissions = std::fs::metadata(path)
+        .map_err(|_| "Couldn't make the picture reader runnable.".to_string())?
+        .permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(path, permissions)
+        .map_err(|_| "Couldn't make the picture reader runnable.".to_string())
+}
+
+#[cfg(windows)]
+fn runnable(_: &Path) -> Result<(), String> {
+    Ok(())
+}
+
 /// The reader, downloaded the first time and checked every time.
 async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
-    if !cfg!(windows) {
-        return Err("The Skylanders picture reader currently has a Windows build only.".into());
+    if !supported() {
+        return Err("The Skylanders picture reader has no build for this system yet.".into());
     }
     let path = app
         .path()
@@ -177,6 +211,7 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
         .join("tools")
         .join(READER);
     if std::fs::read(&path).is_ok_and(|bytes| fingerprint(&bytes) == READER_SHA256) {
+        runnable(&path)?;
         return Ok(path);
     }
     let request = crate::net::client().get(READER_URL).header("User-Agent", "Omoio");
@@ -188,6 +223,7 @@ async fn reader(app: &AppHandle) -> Result<PathBuf, String> {
     let unwritable = |_| "Couldn't keep the picture reader in Omoio's folder.".to_string();
     std::fs::create_dir_all(path.parent().ok_or("Couldn't keep the picture reader.")?).map_err(unwritable)?;
     std::fs::write(&path, &bytes).map_err(unwritable)?;
+    runnable(&path)?;
     Ok(path)
 }
 
@@ -641,6 +677,19 @@ mod tests {
     #[test]
     fn the_fingerprint_is_sha256_in_hex() {
         assert_eq!(fingerprint(b"hello"), "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+    }
+
+    #[test]
+    fn the_reader_for_this_system_is_the_one_expected() {
+        assert_eq!(READER_SHA256.len(), 64, "a SHA-256 in hex");
+        if cfg!(target_os = "linux") {
+            assert!(supported());
+            assert!(READER_URL.ends_with("/omoio-portraits-linux-x86_64"));
+        }
+        if cfg!(windows) {
+            assert!(supported());
+            assert!(READER_URL.ends_with("/omoio-portraits.exe"));
+        }
     }
 
     #[test]
