@@ -427,7 +427,7 @@ impl super::EmulatorBackend for Dolphin {
             settings: true,
             saves: true,
             language: true,
-            quiet_behind: cfg!(windows),
+            quiet_behind: cfg!(any(windows, target_os = "linux")),
             // The mouse moves the Wii Remote's pointer and a GameCube stick
             // (controllers.rs).
             mouse_aims: true,

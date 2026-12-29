@@ -7,7 +7,7 @@
 //! Steam's own button brings up Steam. The same two again, or Resume, put the
 //! game back.
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use crate::backends::rpcs3::overlay;
 use crate::core::settings::Settings;
 use crate::session::Session;
@@ -53,7 +53,7 @@ pub fn set(app: &AppHandle, on: bool) -> Result<(), String> {
     let window = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
     let session = app.state::<Session>();
     if on && session.playing().is_some() {
-        if !cfg!(windows) {
+        if !crate::platform::embedding(app) {
             return Err("Games on this platform run in their own windows. Switch back to Omoio after closing the game.".to_string());
         }
         session.hide_game();
@@ -169,7 +169,15 @@ fn watch(app: AppHandle) {
                 ours.extend(app.state::<Session>().pid());
                 overlay::front_belongs_to(&ours)
             };
-            #[cfg(unix)]
+            #[cfg(target_os = "linux")]
+            let in_front = crate::platform::focus::main()
+                || crate::coop::visit_in_front(&app)
+                || {
+                    let mut ours = vec![std::process::id()];
+                    ours.extend(app.state::<Session>().pid());
+                    overlay::front_belongs_to(&ours)
+                };
+            #[cfg(not(any(windows, target_os = "linux")))]
             let in_front = crate::platform::focus::main()
                 || crate::coop::visit_in_front(&app);
             let chord = || {

@@ -16,13 +16,14 @@ Get builds from [Linux Actions](https://github.com/BareMelon/omoio/actions/workf
 or [macOS Actions](https://github.com/BareMelon/omoio/actions/workflows/macos.yml).
 Install new launcher builds manually to keep using this fork.
 
-Games open in a separate window. Joining a friend's game is experimental
-and depends on WebRTC support in the system webview. Hosting, the automatic
-portal overlay and modes that need that overlay
+On Linux with X11 or XWayland, games run inside Omoio's window and the portal
+menu opens over them; on macOS and native Wayland they open in a separate
+window. Joining a friend's game is experimental
+and depends on WebRTC support in the system webview. Hosting and modes that
+need the friend's overlay
 still rely on Windows components. The experimental faster Cemu and
 USB driver installer are also Windows-only. Use **Portal menu** for saved PS3 figures
-or use the emulator's own portal tools.
-On Linux, Dolphin requires Flatpak and X11 or XWayland.
+or use the emulator's own portal tools. On Linux, Dolphin requires Flatpak and X11 or XWayland.
 
 ## Upstream Windows guide
 
@@ -879,9 +880,10 @@ in Settings and add a free RAWG key, and Omoio shows RAWG's pictures instead.
 <br>
 
 This fork adds x86_64 Linux and experimental macOS 15+ support for Apple Silicon
-and Intel. On Linux and Mac, games run in separate emulator windows; the embedded
-window and automated Skylanders portal menu remain Windows-only. Cemu requires
-Rosetta on Apple Silicon. See [Linux support](docs/linux.md) and
+and Intel. On Linux with X11 or XWayland, games run inside Omoio's window and
+the portal menu opens over them; on macOS and native Wayland, games run in
+separate emulator windows. Creating a new figure still uses RPCS3's Skylanders
+Manager. Cemu requires Rosetta on Apple Silicon. See [Linux support](docs/linux.md) and
 [Mac support](docs/macos.md), including the Intel RPCS3 testing limitation.
 
 </details>

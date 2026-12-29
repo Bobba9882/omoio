@@ -27,6 +27,49 @@ pub fn start_fullscreen(app: &tauri::AppHandle) -> bool {
             .unwrap_or(false)
 }
 
+/// The window's native handle: its HWND on Windows, or its X11 window id on
+/// Linux, for the code that places a game's window over it. `None` where
+/// there is none to place anything over, as on a native Wayland desktop.
+#[cfg(windows)]
+pub fn window_handle(window: &tauri::WebviewWindow) -> Option<isize> {
+    window.hwnd().ok().map(|handle| handle.0 as isize)
+}
+
+#[cfg(target_os = "linux")]
+pub fn window_handle(window: &tauri::WebviewWindow) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => Some(handle.window as isize),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get() as isize),
+        _ => None,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub fn window_handle(_: &tauri::WebviewWindow) -> Option<isize> {
+    None
+}
+
+/// Whether a game's window can be placed inside Omoio's. Windows always
+/// can; Linux only through X11 or XWayland, where the X11 window cannot be
+/// asked for on a native Wayland desktop.
+#[cfg(windows)]
+pub fn embedding(_: &tauri::AppHandle) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+pub fn embedding(app: &tauri::AppHandle) -> bool {
+    use tauri::Manager;
+    app.get_webview_window("main").is_some_and(|window| window_handle(&window).is_some())
+        && crate::backends::rpcs3::overlay::available()
+}
+
+#[cfg(target_os = "macos")]
+pub fn embedding(_: &tauri::AppHandle) -> bool {
+    false
+}
+
 pub fn command(exe: &Path) -> Command {
     let mut command = Command::new(exe);
     command.env_remove("OMOIO_CI_GITHUB_TOKEN");

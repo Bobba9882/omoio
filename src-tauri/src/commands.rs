@@ -26,8 +26,8 @@ pub struct PlatformInfo {
 }
 
 #[tauri::command]
-pub fn platform_info() -> PlatformInfo {
-    PlatformInfo { os: std::env::consts::OS, embedded_games: cfg!(windows) }
+pub fn platform_info(app: AppHandle) -> PlatformInfo {
+    PlatformInfo { os: std::env::consts::OS, embedded_games: crate::platform::embedding(&app) }
 }
 
 #[derive(Default)]

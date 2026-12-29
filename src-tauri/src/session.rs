@@ -239,7 +239,9 @@ impl Session {
     /// A game still starting has no window yet; it is hidden the moment it
     /// gets one. Says whether a game was running.
     pub fn hide_game(&self) -> bool {
-        if !cfg!(windows) { return false; }
+        if !overlay::available() {
+            return false;
+        }
         let window = {
             let mut inner = self.inner.lock().unwrap();
             let Some(running) = inner.as_mut() else {
@@ -260,7 +262,7 @@ impl Session {
     /// in front afterwards. Only from Omoio, the emulator or nobody: a
     /// program the user went to keeps the front. Once, at once; see
     /// `give_game_front` for the hand-over that also makes sure it held.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub fn focus_game(&self) -> bool {
         let Some((game, pid)) = self.shown() else {
             return false;
@@ -274,7 +276,7 @@ impl Session {
 
     /// The game's window and its emulator, while the window is on the
     /// screen.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn shown(&self) -> Option<(isize, u32)> {
         let (window, pid) = {
             let inner = self.inner.lock().unwrap();
@@ -697,7 +699,6 @@ pub fn watch(app: AppHandle, pid: u32) {
         // The key state is remembered until read, so clear anything left over
         // from before the game started. Otherwise an F11 pressed elsewhere
         // minutes ago throws the game to fullscreen the moment it appears.
-        #[cfg(windows)]
         let mut f11 = false;
         #[cfg(windows)]
         crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
@@ -716,26 +717,35 @@ pub fn watch(app: AppHandle, pid: u32) {
                 return;
             }
 
-            #[cfg(not(windows))]
+            #[cfg(not(any(windows, target_os = "linux")))]
             if !attached {
                 attached = true;
                 pads_unasked = Some(std::time::Instant::now());
                 let _ = app.emit("game-started", session.playing());
             }
 
-            #[cfg(windows)]
-            {
+            #[cfg(any(windows, target_os = "linux"))]
+            let embedded = embedding_ready(&app);
+            #[cfg(any(windows, target_os = "linux"))]
+            if !embedded && !attached {
+                attached = true;
+                pads_unasked = Some(std::time::Instant::now());
+                let _ = app.emit("game-started", session.playing());
+            }
+
+            #[cfg(any(windows, target_os = "linux"))]
+            if embedded {
             let Some(window) = app.get_webview_window("main") else {
                 continue;
             };
-            let host = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+            let host = crate::platform::window_handle(&window).unwrap_or(0);
 
             // The game holds the keyboard, so this is the only way back out of
             // a picture that covers the screen. Read it even when we are not
             // going to act on it, so a press meant for another window is
             // consumed rather than saved up for later. Big Picture always
             // fills the screen, so there it changes nothing.
-            let pressed = crate::portal_menu::menu_key_pressed(VK_F11, &mut f11);
+            let pressed = fullscreen_pressed(&mut f11);
             if let (true, Some(game)) = (pressed, session.window()) {
                 if !crate::big_picture::is_on() && overlay::ours_has_focus(game, host) {
                     let now = !session.is_fullscreen();
@@ -846,6 +856,7 @@ pub fn watch(app: AppHandle, pid: u32) {
                         }
                     }
                 }
+                #[cfg(windows)]
                 tell_phase(&app, pid);
 
                 // For a report of sound or a pad that stopped "after a menu"
@@ -914,7 +925,8 @@ const LIFTS_NOTED: u32 = 5;
 /// portal menu, which keeps the game deaf while it is up. Looked at again for
 /// a moment afterwards (`give_game_front`), as Omoio's own window can take the
 /// front back while the emulator is still starting.
-#[cfg(windows)]
+/// `take_window` and `tell_phase` by whether the game window was taken.
+#[cfg(any(windows, target_os = "linux"))]
 fn take_window(app: &AppHandle, session: &Session, game: isize, host: isize, pid: u32) {
     overlay::attach(game, host);
     session.adopt_window(game);
@@ -939,6 +951,7 @@ fn tell_phase(app: &AppHandle, pid: u32) {
     crate::coop::phase(app, phase_of(menu, session.is_hidden(), away));
 }
 
+#[allow(dead_code)]
 fn phase_of(menu: bool, hidden: bool, away: bool) -> Phase {
     match (menu, hidden, away) {
         (true, ..) => Phase::Menu,
@@ -1007,11 +1020,13 @@ fn note_sound_output(app: &AppHandle, pid: u32) {
 }
 
 /// The sound device Windows has now, by its id, and the last one it had.
+#[allow(dead_code)]
 struct SoundOutput {
     now: Option<String>,
     last: Option<String>,
 }
 
+#[allow(dead_code)]
 impl SoundOutput {
     fn at_first(now: Option<String>) -> Self {
         Self { last: now.clone(), now }
@@ -1039,6 +1054,7 @@ impl SoundOutput {
 /// window in front. RPCS3 and Dolphin are kept so by Omoio (backends/rpcs3/
 /// launch.rs, backends/dolphin/settings.rs). Cemu hears one from anywhere, so
 /// the friend plays on while the host is in another program.
+#[allow(dead_code)]
 fn deaf_behind(console: Console) -> bool {
     console != Console::WiiU
 }
@@ -1078,13 +1094,47 @@ fn ask_about_pads(app: &AppHandle) {
     });
 }
 
+/// Whether a game's window can be placed inside Omoio's on this desktop.
+#[cfg(windows)]
+fn embedding_ready(_: &AppHandle) -> bool {
+    true
+}
+
+#[cfg(target_os = "linux")]
+fn embedding_ready(app: &AppHandle) -> bool {
+    crate::platform::embedding(app)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+#[allow(dead_code)]
+fn embedding_ready(_: &AppHandle) -> bool {
+    false
+}
+
+/// Whether F11 was pressed since the last look, for leaving a game that
+/// fills the screen.
+#[cfg(windows)]
+fn fullscreen_pressed(was: &mut bool) -> bool {
+    crate::portal_menu::menu_key_pressed(VK_F11, was)
+}
+
+#[cfg(target_os = "linux")]
+fn fullscreen_pressed(_: &mut bool) -> bool {
+    overlay::fullscreen_key_pressed()
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn fullscreen_pressed(_: &mut bool) -> bool {
+    false
+}
+
 /// Keeps the running game from hearing the pad while one of Omoio's menus is
 /// over it: the portal menu, or Big Picture with the game hidden behind it.
 /// Worked out afresh from what is showing, one change at a time, so a menu
 /// closing just as another opens never leaves the game listening. Omoio's
 /// window takes the keyboard back afterwards: the emulator's own window for
 /// this can take it, and keys typed there would change its settings.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn quiet_game(app: &AppHandle) {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let app = app.clone();
@@ -1108,11 +1158,13 @@ pub fn quiet_game(app: &AppHandle) {
         if over {
             crate::dsu::hush(true);
         }
+        #[cfg(windows)]
         tell_phase(&app, pid);
         // Cemu can't close its input settings window while its figure maker
         // is open over it (`backends::cemu::portal::making`); the portal
         // command under way lets the game hear when it ends
         // (`portal_menu::take_front`).
+        #[cfg(windows)]
         if !over && crate::backends::cemu::portal::making() {
             return;
         }
@@ -1170,7 +1222,7 @@ pub fn quiet_game(app: &AppHandle) {
 /// is none, as there isn't for a moment while Windows switches. Anything
 /// else is a program the player went to, which Omoio never takes the front
 /// from.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn front_is_ours(pid: u32) -> bool {
     if overlay::front() != 0 {
         return overlay::front_belongs_to(&[std::process::id(), pid]);
@@ -1261,7 +1313,7 @@ fn next_step(front: Front, covers_screen: bool, nobody_before: bool) -> Step {
 
 /// What is in front now. `main` is Omoio's own window, 0 when it doesn't
 /// matter which of Omoio's windows it is.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn front_now(game: isize, emulator: u32, main: isize) -> Front {
     let front = overlay::front();
     if front == 0 {
@@ -1346,7 +1398,7 @@ static HANDOVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::ne
 /// presses Alt when Windows refuses, and this looks again for a moment in
 /// case something takes the front straight back. Never from another
 /// program, and off the calling thread after the first try.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn give_game_front(app: &AppHandle) {
     let session = app.state::<Session>();
     session.focus_game();
@@ -1358,13 +1410,12 @@ pub fn give_game_front(app: &AppHandle) {
     std::thread::spawn(move || keep_front(&app, game, pid, turn));
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
     use std::sync::atomic::Ordering;
     let main = app
         .get_webview_window("main")
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize)
+        .and_then(|window| crate::platform::window_handle(&window))
         .unwrap_or(0);
     let until = std::time::Instant::now() + KEEP_WATCH;
     let (mut takes, mut nobody_before, mut last) = (0, false, Front::Game);
@@ -1413,7 +1464,7 @@ fn keep_front(app: &AppHandle, game: isize, pid: u32, turn: u64) {
 /// it keeps it too when the keyboard brought it there, as someone may be on
 /// the way to a button in the bar. The mouse is done with the bar once it is
 /// let go, and the game would stay deaf to the pad until clicked.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn omoio_activated(app: &AppHandle) {
     let session = app.state::<Session>();
     if session.shown().is_none() || crate::portal_menu::showing(app) {
@@ -2199,17 +2250,17 @@ impl Awake {
     fn now() -> Self { Self(std::time::Instant::now()) }
     fn seconds_since(&self) -> u64 { self.0.elapsed().as_secs() }
 }
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn omoio_activated(_: &AppHandle) {}
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn quiet_game(_: &AppHandle) {}
 
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl Session {
     pub fn focus_game(&self) -> bool { false }
     pub(crate) fn shown(&self) -> Option<(isize, u32)> { None }
 }
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn give_game_front(_: &AppHandle) {}
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub(crate) fn front_is_ours(_: u32) -> bool { false }

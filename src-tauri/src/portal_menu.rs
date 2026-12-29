@@ -139,7 +139,7 @@ pub(crate) fn menu_key_pressed(key: VIRTUAL_KEY, was: &mut bool) -> bool {
 /// a key pressed in another program, or typed in one of the emulator's
 /// other windows such as its settings, does nothing here. The key is read
 /// from anywhere, as F11 is (`session::watch`).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn omoio_or_game_in_front(game: Option<isize>) -> bool {
     use crate::backends::rpcs3::overlay;
     let front = overlay::front();
@@ -187,16 +187,39 @@ impl MenuKeys {
     }
 }
 
+/// The two keys as read on Linux through X11, where a key held anywhere is
+/// seen by asking the X server's keyboard map, as Windows' `GetAsyncKeyState`
+/// is asked. Keysyms: Insert, Tab, Shift L/R, Control L/R, Alt L/R, Super L/R.
+#[cfg(target_os = "linux")]
+impl MenuKeys {
+    fn look(&mut self) -> (bool, bool) {
+        use crate::backends::rpcs3::overlay;
+        const KEYSYMS: [u32; 10] = [
+            0xff63, 0xff09, 0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe9, 0xffea, 0xffeb, 0xffec,
+        ];
+        let held = overlay::keys_down(&KEYSYMS);
+        let key_down = held[0];
+        let second_down = held[1];
+        let shift_or_ctrl = held[2] || held[3] || held[4] || held[5];
+        let switching = held[6] || held[7] || held[8] || held[9];
+        let switched = std::mem::replace(&mut self.switching_was, switching) || switching;
+        let key = key_went_down(self.key_was, key_down, false);
+        let second = key_went_down(self.second_was, second_down, false);
+        self.key_was = key_down;
+        self.second_was = second_down;
+        (key && !shift_or_ctrl, second && !held[4] && !held[5] && !switched)
+    }
+}
+
 /// Whether the game's window or the menu is in front, for `SECOND_MENU_KEY`.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn game_or_menu_in_front(app: &AppHandle, game: Option<isize>) -> bool {
     use crate::backends::rpcs3::overlay;
     let front = overlay::front();
     let menu = app
         .get_webview_window(LABEL)
         .filter(|_| showing(app))
-        .and_then(|window| window.hwnd().ok())
-        .map(|hwnd| hwnd.0 as isize);
+        .and_then(|window| crate::platform::window_handle(&window));
     front != 0 && (Some(front) == game || Some(front) == menu)
 }
 
@@ -1423,10 +1446,27 @@ pub fn close_card(app: &AppHandle) {
 /// screen tao tries first, and with two scales that can be the wrong screen
 /// (`WindowBuilder`'s position, platform_impl/windows/window.rs, `init`, tao
 /// 0.35.3).
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn cover_screen(_: &AppHandle, _: &WebviewWindow) -> Result<(), String> {
     // The native menu has its own resizable window.
     Ok(())
+}
+
+/// On Linux the menu covers the screen Omoio is on while a game's window is
+/// embedded in Omoio's, as `cover_screen` does on Windows. When the game runs
+/// in its own window the menu keeps its ordinary window.
+#[cfg(target_os = "linux")]
+fn cover_screen(app: &AppHandle, menu: &WebviewWindow) -> Result<(), String> {
+    if !crate::platform::embedding(app) {
+        return Ok(());
+    }
+    let main = app.get_webview_window("main").ok_or("Omoio's window isn't there.")?;
+    let monitor = main
+        .current_monitor()
+        .map_err(|e| e.to_string())?
+        .ok_or("No screen found for the menu.")?;
+    menu.set_position(*monitor.position()).map_err(|e| e.to_string())?;
+    menu.set_size(*monitor.size()).map_err(|e| e.to_string())
 }
 
 #[cfg(windows)]
@@ -1509,7 +1549,16 @@ fn show_page(app: &AppHandle, wanted: Page) -> Result<(), String> {
     }
     let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App(PathBuf::from(wanted.file())))
         .title(wanted.title());
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
+    let builder = {
+        let builder = builder.inner_size(1120., 720.).min_inner_size(720., 480.);
+        if crate::platform::embedding(app) {
+            builder.decorations(false).always_on_top(true).skip_taskbar(true).resizable(false)
+        } else {
+            builder
+        }
+    };
+    #[cfg(target_os = "macos")]
     let builder = builder.inner_size(1120., 720.).min_inner_size(720., 480.);
     #[cfg(windows)]
     let builder = builder
@@ -1564,6 +1613,8 @@ pub fn close(app: &AppHandle) {
         if !crate::backends::cemu::portal::making() {
             crate::session::quiet_game(app);
         }
+        #[cfg(target_os = "linux")]
+        crate::session::quiet_game(app);
         crate::session::give_game_front(app);
     }
 }
@@ -1751,14 +1802,16 @@ impl Beneath {
 
 /// Puts the menu behind `front`, or back above everything. It stays open,
 /// and the game stays deaf.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn stack(app: &AppHandle, beneath: bool, front: isize) {
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let Some(menu) = handle.get_webview_window(LABEL) else { return };
         let _ = menu.set_always_on_top(!beneath);
-        if let (true, Ok(window)) = (beneath, menu.hwnd()) {
-            crate::backends::rpcs3::overlay::put_behind(window.0 as isize, front);
+        if beneath {
+            if let Some(window) = crate::platform::window_handle(&menu) {
+                crate::backends::rpcs3::overlay::put_behind(window, front);
+            }
         }
     });
 }
@@ -1844,7 +1897,7 @@ const USES_THE_BUTTON: [&str; 6] = [
 /// nothing, as "only works sometimes" was all a player could tell (dodatra,
 /// Discord, 22 December 2026). Off this thread, as looking through every
 /// process takes a moment. `front` is the window in front, 0 for none.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn note_left_alone(front: isize) {
     let owner = crate::backends::rpcs3::overlay::process_of(front);
     std::thread::spawn(move || {
@@ -1869,9 +1922,15 @@ fn note_left_alone(front: isize) {
 /// game and takes the menu with it. In a game played with a friend the same button
 /// is theirs too (`coop::button`), so there it is listened for whatever the
 /// game is.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn watch(app: AppHandle, pid: u32) {
     use crate::backends::rpcs3::overlay;
+    #[cfg(target_os = "linux")]
+    if !crate::platform::embedding(&app) {
+        // On native Wayland there is no window stacking or active-window
+        // answer to trust; the bar's button still opens the menu.
+        return;
+    }
     std::thread::spawn(move || {
         let mut pad_button = PadButton::default();
         let mut beneath = Beneath::default();
@@ -2629,10 +2688,10 @@ mod tests {
     }
 }
 
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 impl MenuKeys {
     fn look(&mut self) -> (bool, bool) { (false, false) }
 }
 
-#[cfg(unix)]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn watch(_: AppHandle, _: u32) {}

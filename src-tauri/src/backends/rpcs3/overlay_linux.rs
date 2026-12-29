@@ -13,11 +13,6 @@
 //! calls that change a window directly are used when no window manager owns
 //! the screen, as in tests.
 //!
-//! The X11 half is in place and tested; the session and portal menu code
-//! that calls it is still being ported from Windows, so the calls not yet
-//! reached are allowed to be unused until then.
-
-#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use x11rb::connection::Connection;
@@ -31,6 +26,11 @@ use x11rb::wrapper::ConnectionExt as WrapperConnectionExt;
 struct X {
     conn: RustConnection,
     root: Window,
+}
+
+/// Whether an X11 display can be reached, so a game's window can be placed.
+pub fn available() -> bool {
+    X::open().is_some()
 }
 
 impl X {
@@ -231,6 +231,7 @@ pub fn find_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> Option<isize> {
 /// Whether the process has a game window with nobody to play in it: one that
 /// shows, or one left behind a Big Picture that hid it, when the emulator
 /// shows no window of its own.
+#[allow(dead_code)]
 pub fn has_game_window(pid: u32, is_game: &dyn Fn(&str) -> bool) -> bool {
     let Some(x) = X::open() else { return false };
     let windows: Vec<(bool, bool)> = x
@@ -483,34 +484,45 @@ pub fn fullscreen_key_pressed() -> bool {
     down && !was
 }
 
-fn f11_down() -> bool {
-    const F11: u32 = 0xffc8;
-    let Some(x) = X::open() else { return false };
+/// Which of these X11 keysyms are held now, in the same order. Nothing is
+/// held when no X11 display can be reached.
+pub fn keys_down(keysyms: &[u32]) -> Vec<bool> {
+    let none = || vec![false; keysyms.len()];
+    let Some(x) = X::open() else { return none() };
     let setup = x.conn.setup();
     let first = setup.min_keycode;
     let count = setup.max_keycode.wrapping_sub(first).wrapping_add(1);
-    let Some(mapping) = x
-        .conn
-        .get_keyboard_mapping(first, count)
-        .ok()
-        .and_then(|cookie| cookie.reply().ok())
+    let Some(mapping) =
+        x.conn.get_keyboard_mapping(first, count).ok().and_then(|cookie| cookie.reply().ok())
     else {
-        return false;
+        return none();
     };
     let per = usize::from(mapping.keysyms_per_keycode.max(1));
-    let Some(keycode) = mapping
-        .keysyms
-        .chunks(per)
-        .position(|keysyms| keysyms.contains(&F11))
-        .map(|at| first.wrapping_add(at as u8))
-    else {
-        return false;
-    };
+    let mut codes: Vec<Vec<u8>> = vec![Vec::new(); keysyms.len()];
+    for (at, chunk) in mapping.keysyms.chunks(per).enumerate() {
+        for (index, keysym) in keysyms.iter().enumerate() {
+            if chunk.contains(keysym) {
+                codes[index].push(first.wrapping_add(at as u8));
+            }
+        }
+    }
     let Some(keys) = x.conn.query_keymap().ok().and_then(|cookie| cookie.reply().ok()) else {
-        return false;
+        return none();
     };
-    let index = usize::from(keycode / 8);
-    keys.keys.get(index).is_some_and(|byte| byte & (1 << (keycode % 8)) != 0)
+    codes
+        .iter()
+        .map(|codes| {
+            codes.iter().any(|&code| {
+                let index = usize::from(code / 8);
+                let bit = usize::from(code % 8);
+                keys.keys.get(index).is_some_and(|byte| byte & (1 << bit) != 0)
+            })
+        })
+        .collect()
+}
+
+fn f11_down() -> bool {
+    keys_down(&[0xffc8]).first().copied().unwrap_or(false)
 }
 
 #[cfg(test)]

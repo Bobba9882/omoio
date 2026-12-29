@@ -72,17 +72,30 @@ Skylanders Portal** in Dolphin; Omoio's automated portal overlay is Windows-only
 
 - Game imports, the library, compatibility lists, community packs, game settings,
   PS3 firmware/package installs and PS3 save backups use the existing backends.
-- Games open in separate emulator windows on Linux. Use the emulator's own
-  fullscreen shortcut. Omoio's start-in-fullscreen option and games launched
-  from Big Picture request fullscreen when starting the emulator.
+- On Linux with X11 or XWayland, a game's window is placed inside Omoio's,
+  below the playing bar, as on Windows. The bar's fullscreen button and F11
+  change it, and View and Menu together on a pad switch to Big Picture over
+  the game. On a native Wayland desktop games stay in separate emulator
+  windows: Omoio's start-in-fullscreen option and the emulator's own
+  fullscreen shortcut work there instead.
+- While one of Omoio's menus is over an RPCS3 or Dolphin game, the game stops
+  hearing the pad (`Background input` is off). Cemu reads the pad whatever is
+  in front, and has no portal menu on Linux, so **Portal menu** is offered for
+  PS3 Skylanders games through RPCS3's portal server. It is placed over the
+  embedded game and opened with the chosen pad button, Guide or Insert, or
+  Tab on a keyboard; it shows the figures on the portal and the saved ones.
+  Creating a new figure still uses RPCS3's Skylanders Manager, so RPCS3
+  starts with its own GUI for Skylanders games. Dolphin has no portal menu on
+  Linux yet.
 - Stop asks the emulator to close its window so it can flush saves.
   Unresponsive processes are stopped as a process group.
   Omoio reaps child processes,
   detects normal exits, and keeps session logs.
-- Big Picture works as a controller-driven library while Omoio is focused.
-  The Windows in-game View+Menu switch, embedded game window, input suppression,
-  and automated Skylanders portal menu are unavailable on Linux. Use the
-  emulator's own portal tools instead; Skylanders launches with RPCS3's GUI.
+- Big Picture works as a controller-driven library. Over a game it puts the
+  game behind it with the pad, and puts it back when it closes, when the
+  game's window is embedded (X11 and XWayland). The Windows-only parts of Big
+  Picture are the friend's in-game window switch and the emulator's own
+  windows it moves out of sight.
 - Linux controllers use SDL names and GUIDs, including Xbox controllers. Four
   disconnected player placeholders use RPCS3's Null handler rather than XInput.
   Controller hardware still needs practical testing on your machine; Linux

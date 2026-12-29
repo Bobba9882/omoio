@@ -115,6 +115,7 @@ if-addrs = "0.14"
 [target.'cfg(target_os = "linux")'.dependencies]
 sdl2 = "0.38"
 x11rb = { version = "0.13", features = ["res"] }
+raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sdl2 = { version = "0.38", features = ["bundled", "static-link"] }

@@ -1,5 +1,10 @@
-//! Linux uses normal emulator windows. Global window placement and keyboard
-//! capture are intentionally unavailable, including on Wayland.
+//! Linux uses normal emulator windows. Native Wayland cannot place them, and
+//! macOS has no overlay either.
+
+/// Neither has an overlay to offer.
+pub fn available() -> bool {
+    false
+}
 
 pub fn hide(_window: isize) {}
 pub fn show(_window: isize, _activate: bool) {}

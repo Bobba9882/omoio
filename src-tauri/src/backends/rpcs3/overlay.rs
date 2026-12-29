@@ -32,6 +32,11 @@ struct Search<'a> {
     found: Option<HWND>,
 }
 
+/// Windows always has an overlay to offer.
+pub fn available() -> bool {
+    true
+}
+
 unsafe extern "system" fn visit(window: HWND, state: LPARAM) -> BOOL {
     let search = unsafe { &mut *(state.0 as *mut Search) };
     let mut owner = 0u32;

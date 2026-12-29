@@ -3160,6 +3160,7 @@ dependencies = [
  "png 0.17.16",
  "quick-xml",
  "rand 0.8.8",
+ "raw-window-handle",
  "reqwest",
  "rustls",
  "sdl2",
